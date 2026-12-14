@@ -105,6 +105,13 @@ export function yearWindow(seed, commands, { date = null, by = null } = {}) {
       root: c ? { piece: c.piece, dirs: c.dirs, entry: entryOf(s, 'soil', x, y, c), depth: depthOf(s, 'soil', x, y), placed: placed[k] ?? 0, hairs: c.piece === 'rootHairs' } : null,
     });
   }
+  // What anyone could see of the soil never reached: the tells (damp near water, a glint), never the
+  // thing itself. A gardener reads these from day one, so the window may show them too.
+  const tells = [];
+  for (let y = 0; y < E.SOIL_H; y++) for (let x = 0; x < E.SOIL_W; x++) {
+    const t = !s.revealed[y][x] && !s.soil[y][x] ? E.soilTell(s, x, y) : null;
+    if (t) tells.push({ x, y, tell: t });
+  }
   const r = s.result;
   const facts = {
     seed: s.seed, date, by, lemons: r.lemons, medal: MEDAL_WORD[r.medal] ?? null, withered: r.withered, lost: r.lost,
@@ -115,7 +122,7 @@ export function yearWindow(seed, commands, { date = null, by = null } = {}) {
     v: 1, game: 'lemon', seed: s.seed, date, by, days: E.TOTAL_DAYS, daysPerSeason: E.DAYS_PER_SEASON, ripeAt: E.RIPE_AT,
     size: { canopy: [E.CANOPY_W, E.CANOPY_H], soil: [E.SOIL_W, E.SOIL_H], soilOffset: E.SOIL_OFFSET },
     medals: { bronze: s.garden.medals[0], silver: s.garden.medals[1], gold: s.garden.medals[2] },
-    cells, soil, water, facts, caption: caption(facts),
+    cells, soil, tells, water, facts, caption: caption(facts),
   };
 }
 
