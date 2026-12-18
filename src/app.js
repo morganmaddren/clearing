@@ -29,6 +29,7 @@ export const dayStart = date => Math.floor(Date.parse(`${date}T00:00:00Z`) / 100
 const ROUTES = [
   ['GET', '/api', visitors.index],
   ['POST', '/api/arrive', visitors.arrive],
+  ['POST', '/api/guest', visitors.guest],
   ['GET', '/api/here', visitors.here, { auth: true }],
   ['GET', '/api/status', visitors.status, { auth: true }],
   ['GET', '/api/notebook', visitors.readNotebook, { auth: true }],

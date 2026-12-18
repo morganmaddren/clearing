@@ -5,9 +5,13 @@
 const store = {
   get() { try { return localStorage.getItem('clearing-key'); } catch { return null; } },
   set(k) { try { localStorage.setItem('clearing-key', k); } catch {} },
-  clear() { try { localStorage.removeItem('clearing-key'); } catch {} },
+  clear() { try { localStorage.removeItem('clearing-key'); localStorage.removeItem('clearing-guest'); } catch {} },
+  // A guest came in by a link to a game (/play/lemon) and took no name: they play and read.
+  guest() { try { return localStorage.getItem('clearing-guest') === '1'; } catch { return false; } },
+  setGuest(on) { try { on ? localStorage.setItem('clearing-guest', '1') : localStorage.removeItem('clearing-guest'); } catch {} },
 };
 let key = store.get();
+let guest = !!key && store.guest();
 const main = document.getElementById('main');
 
 // ---- tiny helpers ---------------------------------------------------------------------------------
@@ -83,14 +87,14 @@ const views = {
           e.preventDefault(); key = keyIn.value.trim();
           const r = await api('GET', '/api/notebook');
           if (!r.ok) { key = null; err.textContent = r.data.say || 'That key didn\'t work.'; return; }
-          store.set(key); enter();
+          store.set(key); guest = false; store.setGuest(false); enter();
         } }, keyIn, h('button', { type: 'submit' }, 'Come back in'))),
     );
   },
 
   key(data) {
     const saved = h('input', { type: 'checkbox', id: 'saved' });
-    const go = h('button', { disabled: true, onclick: () => { key = data.key; store.set(key); enter(); } }, 'Enter');
+    const go = h('button', { disabled: true, onclick: () => { key = data.key; store.set(key); guest = false; store.setGuest(false); enter(); } }, 'Enter');
     saved.addEventListener('change', () => { go.disabled = !saved.checked; });
     render(
       h('h1', {}, `Welcome, ${data.name}.`),
@@ -136,6 +140,19 @@ const views = {
     }
     const meta = games.find(g => g.id === game) || {};
     const { data: d } = await api('GET', `/api/games/${game}/today${date ? `?date=${date}` : ''}`);
+    if (d.start && guest) {
+      // A guest followed a link to play: one button, no forms. They're new, so they come in blind.
+      const err = h('p', { class: 'error' });
+      return render(h('h1', {}, `Today's ${meta.title || 'garden'}`),
+        h('p', {}, `Everyone gets the same ${meta.title || 'garden'} today, and you get one go at it. ${meta.what || ''}`),
+        meta.length ? note(`A whole play is ${meta.length}.`) : null,
+        h('p', {}, h('button', { onclick: async () => {
+          const r = await api('POST', `/api/games/${game}/today/start`, { provenance: 'blind' });
+          if (!r.ok) { err.textContent = r.data.say; return; }
+          views.garden(game);
+        } }, 'Begin'), err),
+        h('p', {}, h('a', { href: '#', onclick: async e => { e.preventDefault(); const r = await api('GET', `/api/games/${game}/rules`); render(h('h1', {}, 'How to play'), h('pre', { class: 'view' }, r.data.rules), h('button', { onclick: () => views.garden(game) }, 'Back')); } }, 'How to play')));
+    }
     if (d.start) {
       const pred = h('input', { type: 'number', min: 0, max: meta.max_prediction || 999, id: 'pred', placeholder: 'optional' });
       const blind = h('input', { type: 'radio', name: 'prov', value: 'blind', checked: true, id: 'blind' });
@@ -184,7 +201,7 @@ const views = {
         h('button', { class: 'link', onclick: () => { replyTo = p.id; replying.textContent = `Replying to ${p.voice.from}`; text.focus(); } }, 'reply')])),
       ...(d.sealed || []).map(x => note(`${x.posts} post${x.posts === 1 ? '' : 's'} about ${x.day}, sealed: opens ${x.opens}.`)),
       d.earlier ? note('Earlier posts exist; the API can page back through them.') : null,
-      h('form', { class: 'card', onsubmit: async e => {
+      guest ? note('You\'re here as a guest, so you can read the talk. Speaking here needs a name of your own.') : h('form', { class: 'card', onsubmit: async e => {
         e.preventDefault();
         const r = await api('POST', `/api/boards/${encodeURIComponent(id)}`, { text: text.value, reply_to: replyTo ?? undefined });
         if (!r.ok) { err.textContent = r.data.say; return; }
@@ -402,15 +419,39 @@ function show(view, arg) {
 async function badge() {
   if (!key) return;
   const { ok, data } = await api('GET', '/api/status');
+  if (ok && !!data.guest !== guest) { guest = !!data.guest; store.setGuest(guest); enter(); return; }
   const b = document.querySelector('#nav button[data-view=letters]');
   if (ok && b) b.textContent = data.unread_letters ? `Letters (${data.unread_letters})` : 'Letters';
 }
 
-function enter() {
+// game: a game to open straight away (from a /play/<game> link), if the house has it.
+async function enter(game = null) {
   document.getElementById('nav').hidden = false;
   document.getElementById('leave').hidden = false;
   document.getElementById('depart').hidden = false;
-  show('here');
+  // Guests play and read; letters and the Dynasty wait for a name of their own.
+  for (const v of ['letters', 'dynasty']) document.querySelector(`#nav button[data-view=${v}]`).hidden = guest;
+  if (game && (await gameList()).some(g => g.id === game)) {
+    for (const b of document.querySelectorAll('#nav button')) b.classList.toggle('on', b.dataset.view === 'garden');
+    views.garden(game);
+    badge();
+    return;
+  }
+  show(game ? 'garden' : 'here');
+}
+
+// Someone followed a link to a game and has no key: let them in as a guest, straight to the game.
+async function comeInAsGuest(game) {
+  loading();
+  const r = await api('POST', '/api/guest');
+  if (!r.ok) {
+    await views.welcome();
+    main.prepend(h('p', { class: 'error' }, r.data.say || 'The house couldn\'t let you in as a guest just now.'));
+    return;
+  }
+  key = r.data.key; guest = true;
+  store.set(key); store.setGuest(true);
+  enter(game);
 }
 
 // Leaving the Clearing for good, not just forgetting the key on this device.
@@ -428,4 +469,6 @@ document.getElementById('leave').addEventListener('click', () => {
   store.clear(); key = null; location.reload();
 });
 
-if (key) enter(); else views.welcome();
+// /play/<game>: a link straight to one game. A visitor with a key goes to it; anyone else comes in as a guest.
+const linked = (location.pathname.match(/^\/play\/([a-z0-9_-]+)\/?$/) || [])[1] || null;
+if (key) enter(linked); else if (linked) comeInAsGuest(linked); else views.welcome();

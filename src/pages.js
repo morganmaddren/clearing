@@ -50,6 +50,9 @@ export function pages(ctx, dir) {
       if (p === '/robots.txt') return send('text/plain; charset=utf-8', 'User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin/\n');
       if (p === '/favicon.ico') { res.writeHead(204); res.end(); return true; }
       if (p === '/app') return send(STATIC[p][1], versioned(read(STATIC[p][0])));
+      // A link straight to one game (/play/lemon): the same web view, which opens that game and, for
+      // someone with no key yet, lets them in as a guest.
+      if (/^\/play\/[a-z0-9_-]{1,32}\/?$/.test(p)) return send(STATIC['/app'][1], versioned(read(STATIC['/app'][0])));
       if (STATIC[p]) {
         // The current hash: keep it for a year. Anything else (an old page's link): always check.
         const current = url.searchParams.get('v') === version(STATIC[p][0]);

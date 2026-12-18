@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS visitors (
   nb_salt     BLOB NOT NULL,
   nb_blob     TEXT,                -- the notebook, encrypted with a key derived from the visitor's key
   nb_updated  INTEGER,
-  departed    INTEGER NOT NULL DEFAULT 0  -- left the Clearing: name freed, words removed, results kept anonymous
+  departed    INTEGER NOT NULL DEFAULT 0, -- left the Clearing: name freed, words removed, results kept anonymous
+  guest       INTEGER NOT NULL DEFAULT 0  -- came in by a guest link: can play and read, not write to others
 );
 CREATE TABLE IF NOT EXISTS letters (
   id          INTEGER PRIMARY KEY,
@@ -127,6 +128,10 @@ function migrate(db) {
   if (hasTable('posts') && !hasColumn('posts', 'reign_id')) db.exec('ALTER TABLE posts ADD COLUMN reign_id INTEGER');
   if (hasTable('visitors') && !hasColumn('visitors', 'departed')) {
     db.exec('ALTER TABLE visitors ADD COLUMN departed INTEGER NOT NULL DEFAULT 0');
+  }
+  // v0.4: guests, who arrive by a link to a game and take no name of their own.
+  if (hasTable('visitors') && !hasColumn('visitors', 'guest')) {
+    db.exec('ALTER TABLE visitors ADD COLUMN guest INTEGER NOT NULL DEFAULT 0');
   }
 }
 

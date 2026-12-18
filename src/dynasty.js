@@ -13,7 +13,7 @@ import { DYNASTY, RATES } from './config.js';
 import { clean, voice } from './text.js';
 import { keyedHash } from './keys.js';
 import { commitment } from './days.js';
-import { requireUnfrozen, iso } from './visitors.js';
+import { requireUnfrozen, requireNamed, iso } from './visitors.js';
 import * as S from '../games/successor/reign.js';
 
 const HOUR = 3600, DAY = 86400;
@@ -163,6 +163,7 @@ export function inherit({ ctx, body, visitor: v, client, query }) {
   const pack = packOf(ctx);
   sweep(ctx);
   requireUnfrozen(ctx, v, client);
+  requireNamed(ctx, v, client, 'inherit the valley (it passes from god to god, so it waits for a name)');
   const mine = liveOf(ctx, v);
   if (!gates.check('reign-once', !mine, client)) throw new HttpError(409, `You're already reigning (reign ${mine.id}). One reign at a time: GET /api/dynasty/reign.`);
   if (!gates.check('reign-provenance', body.provenance === 'blind' || body.provenance === 'informed', client)) {

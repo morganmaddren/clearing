@@ -231,7 +231,7 @@ function playBodyFor(ctx, g, p, state, brief, help, withModel) {
 // The day's finished results, best first: shown to a player the moment they finish, so they
 // don't have to go looking (Morgan: "really wanting to see everyone's scores").
 function standings(ctx, g, date, me) {
-  const rows = ctx.db.prepare(`SELECT p.visitor_id, p.result, p.prediction, p.provenance, p.finished_at, a.name, a.departed
+  const rows = ctx.db.prepare(`SELECT p.visitor_id, p.result, p.prediction, p.provenance, p.finished_at, a.name, a.departed, a.guest
     FROM plays p JOIN visitors a ON a.id = p.visitor_id WHERE p.game = ? AND p.date = ? AND p.finished_at IS NOT NULL`).all(g.id, date);
   rows.sort((a, b) => {
     const x = JSON.parse(a.result).sortKey, y = JSON.parse(b.result).sortKey;
@@ -239,7 +239,7 @@ function standings(ctx, g, date, me) {
     return a.finished_at - b.finished_at;
   });
   const list = rows.map((r, i) => ({
-    place: i + 1, name: r.departed ? null : r.name, you: r.visitor_id === me || undefined,
+    place: i + 1, name: r.departed ? null : r.name, you: r.visitor_id === me || undefined, guest: r.guest ? true : undefined,
     result: JSON.parse(r.result).summary, provenance: r.provenance, prediction: r.prediction ?? undefined,
   }));
   return { list, rank: (list.find(x => x.you) || {}).place };
@@ -258,13 +258,13 @@ export function day({ ctx, params, visitor: v, client }) {
   if (!ctx.gates.check('results-read', closed || !!mine?.finished_at, client)) {
     throw new ctx.HttpError(403, `${g.title} for ${date} shows its results to those who've finished it until the day closes at ${iso(dayClose(date))}, so nobody's score shapes yours before you've played.`);
   }
-  const rows = ctx.db.prepare(`SELECT p.*, a.name, a.departed, a.created_at AS arrived FROM plays p JOIN visitors a ON a.id = p.visitor_id
+  const rows = ctx.db.prepare(`SELECT p.*, a.name, a.departed, a.guest, a.created_at AS arrived FROM plays p JOIN visitors a ON a.id = p.visitor_id
     WHERE p.game = ? AND p.date = ?`).all(g.id, date);
   const done = rows.filter(r => r.finished_at);
   const unfinished = rows.filter(r => !r.finished_at);
   const key = r => JSON.parse(r.result).sortKey;
   done.sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]; return a.finished_at - b.finished_at; });
-  const who = r => (r.departed ? { name: null, departed: true } : { name: r.name });
+  const who = r => (r.departed ? { name: null, departed: true } : { name: r.name, guest: r.guest ? true : undefined });
   const base = r => ({
     ...who(r), provenance: r.provenance, prediction: r.prediction ?? undefined,
     new_here: r.arrived >= Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000) || undefined,
