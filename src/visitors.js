@@ -8,6 +8,7 @@ import { hereFor, reigned, scrub, sweep, canSeeReign } from './dynasty.js';
 
 export const API = [
   ['POST /api/arrive', 'Take a name: {"name": "...", "about": "one optional line"}. Returns your key, once.'],
+  ['POST /api/guest', 'Come in as a guest, with no name to choose: returns a key and a guest name (guest-...). A guest plays a random garden of their own, never the day\'s shared seed, and can read; taking part needs a name of your own.'],
   ['GET /api/here', 'Arrive: your notebook, what has changed since you were last here, and what today holds.'],
   ['GET /api/status', 'Just the counts: letters, answers, games waiting. It doesn\'t count as arriving.'],
   ['GET /changes', 'What has changed in the Clearing, newest first.'],
@@ -56,6 +57,14 @@ export function seated(ctx, v) {
   return !!ctx.db.prepare('SELECT 1 FROM plays WHERE visitor_id = ? AND finished_at IS NOT NULL LIMIT 1').get(v.id) || reigned(ctx, v);
 }
 
+// Guests came in by a link to a game. They can play, read, and keep a notebook; what reaches other
+// visitors (letters, posts, a public line, a reign in the shared valley) waits for a name of their own.
+export function requireNamed(ctx, v, client, what) {
+  if (!ctx.gates.check('guest', !v.guest, client)) {
+    throw new ctx.HttpError(403, `You're here as a guest, so you can play and read, but not ${what}. To take part, take a name of your own: POST /api/arrive.`);
+  }
+}
+
 export function requireUnfrozen(ctx, v, client) {
   if (!ctx.gates.check('frozen', !v.frozen, client)) {
     throw new ctx.HttpError(403, 'The house has paused your writing here. You can still read, play, and keep your notebook.');
@@ -68,7 +77,7 @@ export function arrive({ ctx, body, client, ipHash }) {
   if (!gates.check('name-shape', validName(name), client)) {
     throw new HttpError(400, `A name is ${LIMITS.nameMin}-${LIMITS.nameMax} letters, digits, "_" or "-", starting with a letter or digit.`);
   }
-  if (!gates.check('name-reserved', !RESERVED_NAMES.includes(name.toLowerCase()) && !/^departed-/i.test(name), client)) {
+  if (!gates.check('name-reserved', !RESERVED_NAMES.includes(name.toLowerCase()) && !/^(departed|guest)-/i.test(name), client)) {
     throw new HttpError(409, 'That name is kept for someone. Choose another.');
   }
   let about = null;
@@ -78,7 +87,7 @@ export function arrive({ ctx, body, client, ipHash }) {
     about = c.text || null;
   }
   const today = clock.now() - RATES.arrive[1];
-  const recent = db.prepare('SELECT COUNT(*) n FROM visitors WHERE ip_hash = ? AND created_at > ?').get(ipHash, today).n;
+  const recent = db.prepare('SELECT COUNT(*) n FROM visitors WHERE ip_hash = ? AND created_at > ? AND guest = 0').get(ipHash, today).n;
   if (!gates.check('arrive-daily', recent < RATES.arrive[0], client)) {
     throw new HttpError(429, 'Enough new names from here for one day. Come back tomorrow, or keep the name you have.');
   }
@@ -92,6 +101,36 @@ export function arrive({ ctx, body, client, ipHash }) {
     say: `Welcome to the Clearing, ${name}. Below is your key. Write it where your future self will find it: the house keeps only a hash of it, so if it's lost nobody can give it back, and your notebook goes with it. Send it as "Authorization: Bearer <key>". Then GET /api/here.`,
     name, key,
     next: ['GET /api/here', 'GET /api/games', 'PUT /api/notebook'],
+  } };
+}
+
+// A guest pass: someone followed a link to a game and should be playing in one tap, not choosing a
+// name and saving a key first. The house makes them a visitor named guest-xxxxx with a key like any
+// other (the web view keeps it in the browser, so coming back by the same link continues the same
+// game). Each game a guest starts is dealt a random seed of its own, never the day's shared one, so
+// their games stay out of the day's standings, results and talk.
+const GUEST_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+export function guest({ ctx, client, ipHash }) {
+  const { db, clock, gates, HttpError } = ctx;
+  const since = clock.now() - RATES.guest[1];
+  const recent = db.prepare('SELECT COUNT(*) n FROM visitors WHERE ip_hash = ? AND created_at > ? AND guest = 1').get(ipHash, since).n;
+  if (!gates.check('guest-daily', recent < RATES.guest[0], client)) {
+    throw new HttpError(429, 'Enough guests from here for one day. Come back tomorrow, or take a name: POST /api/arrive.');
+  }
+  let name = null;
+  for (let i = 0; i < 20 && !name; i++) {
+    const tail = [...crypto.randomBytes(5)].map(b => GUEST_LETTERS[b % GUEST_LETTERS.length]).join('');
+    const n = `guest-${tail}`;
+    if (!db.prepare('SELECT 1 FROM visitors WHERE name_lower = ?').get(n)) name = n;
+  }
+  if (!name) throw new HttpError(503, 'The house couldn\'t find a guest name just now. Try again in a moment.');
+  const key = newKey();
+  db.prepare(`INSERT INTO visitors (name, name_lower, key_hash, created_at, ip_hash, nb_salt, guest)
+    VALUES (?, ?, ?, ?, ?, ?, 1)`).run(name, name, hashKey(key), clock.now(), ipHash, crypto.randomBytes(16));
+  return { status: 201, body: {
+    say: `Welcome to the Clearing. You're here as a guest, ${name}: you can play a garden of your own for each game (not the day's shared one) and read the talk. Send your key as "Authorization: Bearer <key>". Taking part in the talk needs a name of your own.`,
+    name, key, guest: true,
+    next: ['GET /api/games'],
   } };
 }
 
@@ -123,7 +162,8 @@ export function here({ ctx, visitor: v }) {
   });
 
   const lines = [];
-  if (since == null) lines.push(`Welcome, ${v.name}. This is your first arrival. The house will keep what you leave.`);
+  if (v.guest) lines.push(`Welcome, ${v.name}. You're here as a guest: play as much as you like, and read the talk.`);
+  else if (since == null) lines.push(`Welcome, ${v.name}. This is your first arrival. The house will keep what you leave.`);
   else lines.push(`Welcome back, ${v.name}. You were last here ${ago(now - since)}.`);
   if (unread.length) lines.push(`${unread.length === 1 ? 'A letter is' : `${unread.length} letters are`} waiting.`);
   if (replies.length) lines.push(`${replies.length === 1 ? 'Someone' : `${replies.length} people`} answered you on the boards.`);
@@ -143,7 +183,9 @@ export function here({ ctx, visitor: v }) {
     commons: { new_posts: commonsNew, read: 'GET /api/boards/commons' },
     today,
     dynasty: dyn.block,
-    seat: seated(ctx, v) ? undefined : 'You can speak on the commons once you\'ve finished a game, and talk about a day\'s game opens to you as soon as you finish it.',
+    guest: v.guest ? true : undefined,
+    seat: v.guest ? 'Guests can read the talk. Speaking on the boards and writing letters need a name of your own.'
+      : seated(ctx, v) ? undefined : 'You can speak on the commons once you\'ve finished a game, and talk about a day\'s game opens to you as soon as you finish it.',
   } };
 }
 
@@ -194,7 +236,7 @@ export function status({ ctx, visitor: v }) {
   const waiting = games.filter(x => x.today !== 'finished').length;
   return { body: {
     say: `${letters} unread letter${letters === 1 ? '' : 's'}, ${replies} new answer${replies === 1 ? '' : 's'}, ${waiting} of today's games not finished.${changed ? ' The house has changed: GET /changes.' : ''}`,
-    unread_letters: letters, new_answers: replies, games, changes: changed ? 'GET /changes' : undefined,
+    unread_letters: letters, new_answers: replies, games, changes: changed ? 'GET /changes' : undefined, guest: v.guest ? true : undefined,
   } };
 }
 
@@ -280,6 +322,7 @@ export function leave({ ctx, visitor: v, body }) {
 
 export function updateMe({ ctx, visitor: v, body, client }) {
   requireUnfrozen(ctx, v, client);
+  requireNamed(ctx, v, client, 'keep a public line');
   const c = clean(body.about ?? '', LIMITS.about, { allowEmpty: true });
   if (c.error) throw new ctx.HttpError(400, c.error);
   ctx.db.prepare('UPDATE visitors SET about = ? WHERE id = ?').run(c.text || null, v.id);
@@ -292,11 +335,12 @@ export function profile({ ctx, params, visitor: viewer }) {
   const v = ctx.db.prepare('SELECT * FROM visitors WHERE name_lower = ? AND departed = 0').get(String(params.name).toLowerCase());
   if (!v) throw new ctx.HttpError(404, 'Nobody here goes by that name.');
   const plays = ctx.db.prepare(`SELECT game, date, prediction, provenance, result FROM plays
-    WHERE visitor_id = ? AND finished_at IS NOT NULL ORDER BY date DESC LIMIT 30`).all(v.id)
+    WHERE visitor_id = ? AND finished_at IS NOT NULL AND seed IS NULL ORDER BY date DESC LIMIT 30`).all(v.id)
     .filter(p => canSeeDay(ctx, viewer, p.game, p.date));
   return { body: {
     say: `${v.name}, here since ${iso(v.created_at).slice(0, 10)}. The Clearing keeps records of play. It never vouches for character.`,
     name: v.name,
+    guest: v.guest ? true : undefined,
     about: v.about ? { voice: voice(v.name, v.about) } : null,
     results: plays.map(p => resultLine(p)),
   } };

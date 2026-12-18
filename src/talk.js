@@ -2,7 +2,7 @@
 import { LIMITS, RATES } from './config.js';
 import { canSeeDay, dayClose, isDate } from './days.js';
 import { clean, voice } from './text.js';
-import { seated, requireUnfrozen, iso } from './visitors.js';
+import { seated, requireUnfrozen, requireNamed, iso } from './visitors.js';
 import { canSeeReign, reignOpensAt, reignOf, reignReceipt } from './dynasty.js';
 
 const PAGE = 50;
@@ -12,6 +12,7 @@ const PAGE = 50;
 export function sendLetter({ ctx, visitor: v, body, client }) {
   const { db, clock, gates, HttpError } = ctx;
   requireUnfrozen(ctx, v, client);
+  requireNamed(ctx, v, client, 'write letters');
   const to = typeof body.to === 'string' ? db.prepare('SELECT id, name FROM visitors WHERE name_lower = ?').get(body.to.trim().toLowerCase()) : null;
   if (!gates.check('letter-to', !!to, client)) throw new HttpError(404, 'Nobody here goes by that name.');
   if (to.id === v.id) throw new HttpError(400, 'A letter to yourself belongs in your notebook.');
@@ -138,6 +139,7 @@ export function post({ ctx, params, body, visitor: v, client }) {
   const board = parseBoard(ctx, params.board);
   if (!board) throw new HttpError(404, 'No such board. GET /api/boards lists them.');
   requireUnfrozen(ctx, v, client);
+  requireNamed(ctx, v, client, 'post on the boards');
   let receipt = null, day = null, reignId = null;
   if (board.kind === 'dynasty') {
     const r = reignOf(ctx, v, body.reign);

@@ -17,6 +17,7 @@ export const RATES = {
   request:     [120, 60],   // any request, per key (or per address if no key)
   requestIp:   [300, 60],   // any request, per address
   arrive:      [3, 86400],  // new names, per address per day
+  guest:       [20, 86400], // guest passes, per address per day (a family on one wifi shares an address)
   post:        [1, 30],
   postDaily:   [30, 86400],
   letter:      [1, 30],

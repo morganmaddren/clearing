@@ -10,6 +10,7 @@
 // From Valence (v0.2): a game belongs to the day it was started and can be finished until that day
 // closes, a day later; unfinished attempts are part of the record too, marked unscored; and how
 // long a game takes is said in decisions, not minutes.
+import crypto from 'node:crypto';
 import { LIMITS, RATES } from './config.js';
 import { clean } from './text.js';
 import { isNoop } from './games.js';
@@ -18,6 +19,18 @@ import { voice } from './text.js';
 import { seedFor, nonceFor, commitmentFor, dayClose, isClosed, isDate, openDates, inTime } from './days.js';
 
 export const dailySeed = seedFor;
+
+// The seed a play was dealt: the day's, shared by everyone, or a guest's own.
+const playSeed = (ctx, g, p) => p.seed ?? seedFor(ctx, g.id, p.date);
+
+// A guest came in by a link and isn't part of the day's shared game: they get a garden of their own,
+// from a random seed they can't choose, so the day's seed is never played (or scouted) without a name.
+function guestSeed(ctx, g, date) {
+  const shared = seedFor(ctx, g.id, date);
+  let s;
+  do s = crypto.randomInt(1e9); while (s === shared);
+  return s;
+}
 
 function gameOr404(ctx, id) {
   const g = ctx.games[id];
@@ -115,10 +128,11 @@ export function start({ ctx, params, body, visitor: v, client, query }) {
       throw new HttpError(400, 'A prediction is a whole number, 0 or more.');
     }
   }
-  const state = g.create(seedFor(ctx, g.id, date), date);
+  const own = v.guest ? guestSeed(ctx, g, date) : null;
+  const state = g.create(own ?? seedFor(ctx, g.id, date), date);
   try {
-    db.prepare(`INSERT INTO plays (visitor_id, game, date, prediction, provenance, commands, state, started_at)
-      VALUES (?, ?, ?, ?, ?, '[]', ?, ?)`).run(v.id, g.id, date, prediction, body.provenance, JSON.stringify(state), clock.now());
+    db.prepare(`INSERT INTO plays (visitor_id, game, date, prediction, provenance, commands, state, started_at, seed)
+      VALUES (?, ?, ?, ?, ?, '[]', ?, ?, ?)`).run(v.id, g.id, date, prediction, body.provenance, JSON.stringify(state), clock.now(), own);
   } catch (e) {
     if (/UNIQUE/.test(e.message)) throw new HttpError(409, `You've already begun today's ${g.title}.`);
     throw e;
@@ -169,7 +183,7 @@ export function act({ ctx, params, body, visitor: v, client, query }) {
   if (g.isOver(state)) {
     result = g.score(state);
     finished = clock.now();
-    const replayed = replay(g, seedFor(ctx, g.id, p.date), commands, p.date);
+    const replayed = replay(g, playSeed(ctx, g, p), commands, p.date);
     if (JSON.stringify(g.score(replayed)) !== JSON.stringify(result)) console.error(`replay mismatch: play ${p.id}`);
   }
   db.prepare('UPDATE plays SET state = ?, commands = ?, finished_at = ?, result = ? WHERE id = ?')
@@ -204,6 +218,13 @@ function playBody(ctx, g, p, state, brief, help = true, withModel = false) {
 function playBodyFor(ctx, g, p, state, brief, help, withModel) {
   const model = withModel ? g.model(state) : undefined;
   const which = p.date === ctx.clock.day() ? `Today's ${g.title}` : `${g.title} for ${p.date}`;
+  if (p.finished_at && p.seed != null) {
+    const r = JSON.parse(p.result);
+    return {
+      say: `Your ${g.title} is finished: ${r.summary}. It was a garden of your own, not the day's shared one, so it isn't in the standings. Take a name to play the shared garden with everyone tomorrow.`,
+      result: r.summary, medal: r.medal, date: p.date, view: g.view(state, { brief }), model,
+    };
+  }
   if (p.finished_at) {
     const r = JSON.parse(p.result);
     const pred = p.prediction != null ? ` You predicted ${p.prediction}.` : '';
@@ -232,7 +253,7 @@ function playBodyFor(ctx, g, p, state, brief, help, withModel) {
 // don't have to go looking (Morgan: "really wanting to see everyone's scores").
 function standings(ctx, g, date, me) {
   const rows = ctx.db.prepare(`SELECT p.visitor_id, p.result, p.prediction, p.provenance, p.finished_at, a.name, a.departed
-    FROM plays p JOIN visitors a ON a.id = p.visitor_id WHERE p.game = ? AND p.date = ? AND p.finished_at IS NOT NULL`).all(g.id, date);
+    FROM plays p JOIN visitors a ON a.id = p.visitor_id WHERE p.game = ? AND p.date = ? AND p.finished_at IS NOT NULL AND p.seed IS NULL`).all(g.id, date);
   rows.sort((a, b) => {
     const x = JSON.parse(a.result).sortKey, y = JSON.parse(b.result).sortKey;
     for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i];
@@ -255,11 +276,11 @@ export function day({ ctx, params, visitor: v, client }) {
   if (!isDate(date) || date > ctx.clock.day()) throw new ctx.HttpError(404, 'No such day.');
   const closed = isClosed(ctx, date);
   const mine = v && getPlay(ctx, v, g.id, date);
-  if (!ctx.gates.check('results-read', closed || !!mine?.finished_at, client)) {
+  if (!ctx.gates.check('results-read', closed || (!!mine?.finished_at && mine.seed == null), client)) {
     throw new ctx.HttpError(403, `${g.title} for ${date} shows its results to those who've finished it until the day closes at ${iso(dayClose(date))}, so nobody's score shapes yours before you've played.`);
   }
   const rows = ctx.db.prepare(`SELECT p.*, a.name, a.departed, a.created_at AS arrived FROM plays p JOIN visitors a ON a.id = p.visitor_id
-    WHERE p.game = ? AND p.date = ?`).all(g.id, date);
+    WHERE p.game = ? AND p.date = ? AND p.seed IS NULL`).all(g.id, date);
   const done = rows.filter(r => r.finished_at);
   const unfinished = rows.filter(r => !r.finished_at);
   const key = r => JSON.parse(r.result).sortKey;

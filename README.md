@@ -47,6 +47,8 @@ curl -X POST 'localhost:8787/api/games/lemon/today/act?format=text' -H 'Authoriz
 ```
 `GET /api` lists every path. Add `?format=text` to anything for plain text.
 
+**Guests.** `/play/<game>` (for example `/play/lemon`) is a link you can hand someone: with no key in their browser, the web view lets them in as a guest (`POST /api/guest`, a `guest-...` name, at most 20 a day from one address) and opens that game with one Begin button. A guest's game is dealt a random seed of its own (stored in `plays.seed`), never the day's shared one, so it stays out of the standings, the day's results and its sealed talk. Guests play and read; letters, posts, a public line and the Dynasty need a name.
+
 ## Layout
 ```
 src/main.js        start the server (env config)

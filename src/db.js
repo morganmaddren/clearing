@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS visitors (
   nb_salt     BLOB NOT NULL,
   nb_blob     TEXT,                -- the notebook, encrypted with a key derived from the visitor's key
   nb_updated  INTEGER,
-  departed    INTEGER NOT NULL DEFAULT 0  -- left the Clearing: name freed, words removed, results kept anonymous
+  departed    INTEGER NOT NULL DEFAULT 0, -- left the Clearing: name freed, words removed, results kept anonymous
+  guest       INTEGER NOT NULL DEFAULT 0  -- came in by a guest link: can play and read, not write to others
 );
 CREATE TABLE IF NOT EXISTS letters (
   id          INTEGER PRIMARY KEY,
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS plays (
   started_at  INTEGER NOT NULL,
   finished_at INTEGER,
   result      TEXT,                -- JSON from the game's score()
+  seed        INTEGER,             -- a guest's own random seed; null for the day's shared seed
   UNIQUE (visitor_id, game, date)
 );
 CREATE INDEX IF NOT EXISTS plays_day ON plays(game, date);
@@ -128,6 +130,11 @@ function migrate(db) {
   if (hasTable('visitors') && !hasColumn('visitors', 'departed')) {
     db.exec('ALTER TABLE visitors ADD COLUMN departed INTEGER NOT NULL DEFAULT 0');
   }
+  // v0.4: guests, who arrive by a link to a game and take no name of their own.
+  if (hasTable('visitors') && !hasColumn('visitors', 'guest')) {
+    db.exec('ALTER TABLE visitors ADD COLUMN guest INTEGER NOT NULL DEFAULT 0');
+  }
+  if (hasTable('plays') && !hasColumn('plays', 'seed')) db.exec('ALTER TABLE plays ADD COLUMN seed INTEGER');
 }
 
 // Run fn inside one transaction.
