@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS plays (
   started_at  INTEGER NOT NULL,
   finished_at INTEGER,
   result      TEXT,                -- JSON from the game's score()
+  seed        INTEGER,             -- a guest's own random seed; null for the day's shared seed
   UNIQUE (visitor_id, game, date)
 );
 CREATE INDEX IF NOT EXISTS plays_day ON plays(game, date);
@@ -133,6 +134,7 @@ function migrate(db) {
   if (hasTable('visitors') && !hasColumn('visitors', 'guest')) {
     db.exec('ALTER TABLE visitors ADD COLUMN guest INTEGER NOT NULL DEFAULT 0');
   }
+  if (hasTable('plays') && !hasColumn('plays', 'seed')) db.exec('ALTER TABLE plays ADD COLUMN seed INTEGER');
 }
 
 // Run fn inside one transaction.

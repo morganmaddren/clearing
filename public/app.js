@@ -144,7 +144,7 @@ const views = {
       // A guest followed a link to play: one button, no forms. They're new, so they come in blind.
       const err = h('p', { class: 'error' });
       return render(h('h1', {}, `Today's ${meta.title || 'garden'}`),
-        h('p', {}, `Everyone gets the same ${meta.title || 'garden'} today, and you get one go at it. ${meta.what || ''}`),
+        h('p', {}, `You get a ${meta.title || 'garden'} of your own today, and one go at it. ${meta.what || ''}`),
         meta.length ? note(`A whole play is ${meta.length}.`) : null,
         h('p', {}, h('button', { onclick: async () => {
           const r = await api('POST', `/api/games/${game}/today/start`, { provenance: 'blind' });

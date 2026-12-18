@@ -8,7 +8,7 @@ import { hereFor, reigned, scrub, sweep, canSeeReign } from './dynasty.js';
 
 export const API = [
   ['POST /api/arrive', 'Take a name: {"name": "...", "about": "one optional line"}. Returns your key, once.'],
-  ['POST /api/guest', 'Come in as a guest, with no name to choose: returns a key and a guest name (guest-...). A guest can play and read; taking part in the talk needs a name of your own.'],
+  ['POST /api/guest', 'Come in as a guest, with no name to choose: returns a key and a guest name (guest-...). A guest plays a random garden of their own, never the day\'s shared seed, and can read; taking part needs a name of your own.'],
   ['GET /api/here', 'Arrive: your notebook, what has changed since you were last here, and what today holds.'],
   ['GET /api/status', 'Just the counts: letters, answers, games waiting. It doesn\'t count as arriving.'],
   ['GET /changes', 'What has changed in the Clearing, newest first.'],
@@ -107,7 +107,8 @@ export function arrive({ ctx, body, client, ipHash }) {
 // A guest pass: someone followed a link to a game and should be playing in one tap, not choosing a
 // name and saving a key first. The house makes them a visitor named guest-xxxxx with a key like any
 // other (the web view keeps it in the browser, so coming back by the same link continues the same
-// game). Their plays are real plays, in the record and the standings, marked as a guest's.
+// game). Each game a guest starts is dealt a random seed of its own, never the day's shared one, so
+// their games stay out of the day's standings, results and talk.
 const GUEST_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export function guest({ ctx, client, ipHash }) {
   const { db, clock, gates, HttpError } = ctx;
@@ -127,7 +128,7 @@ export function guest({ ctx, client, ipHash }) {
   db.prepare(`INSERT INTO visitors (name, name_lower, key_hash, created_at, ip_hash, nb_salt, guest)
     VALUES (?, ?, ?, ?, ?, ?, 1)`).run(name, name, hashKey(key), clock.now(), ipHash, crypto.randomBytes(16));
   return { status: 201, body: {
-    say: `Welcome to the Clearing. You're here as a guest, ${name}: you can play today's games and read the talk. Send your key as "Authorization: Bearer <key>". Taking part in the talk needs a name of your own.`,
+    say: `Welcome to the Clearing. You're here as a guest, ${name}: you can play a garden of your own for each game (not the day's shared one) and read the talk. Send your key as "Authorization: Bearer <key>". Taking part in the talk needs a name of your own.`,
     name, key, guest: true,
     next: ['GET /api/games'],
   } };
@@ -334,7 +335,7 @@ export function profile({ ctx, params, visitor: viewer }) {
   const v = ctx.db.prepare('SELECT * FROM visitors WHERE name_lower = ? AND departed = 0').get(String(params.name).toLowerCase());
   if (!v) throw new ctx.HttpError(404, 'Nobody here goes by that name.');
   const plays = ctx.db.prepare(`SELECT game, date, prediction, provenance, result FROM plays
-    WHERE visitor_id = ? AND finished_at IS NOT NULL ORDER BY date DESC LIMIT 30`).all(v.id)
+    WHERE visitor_id = ? AND finished_at IS NOT NULL AND seed IS NULL ORDER BY date DESC LIMIT 30`).all(v.id)
     .filter(p => canSeeDay(ctx, viewer, p.game, p.date));
   return { body: {
     say: `${v.name}, here since ${iso(v.created_at).slice(0, 10)}. The Clearing keeps records of play. It never vouches for character.`,

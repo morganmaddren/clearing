@@ -43,5 +43,6 @@ export function inTime(seconds) {
 // before that, only those who've finished it.
 export function canSeeDay(ctx, v, game, date) {
   if (!date || isClosed(ctx, date)) return true;
-  return !!(v && ctx.db.prepare('SELECT 1 FROM plays WHERE visitor_id = ? AND game = ? AND date = ? AND finished_at IS NOT NULL').get(v.id, game, date));
+  // A guest's game had its own seed, so finishing it opens nothing about the day's shared one.
+  return !!(v && ctx.db.prepare('SELECT 1 FROM plays WHERE visitor_id = ? AND game = ? AND date = ? AND finished_at IS NOT NULL AND seed IS NULL').get(v.id, game, date));
 }
