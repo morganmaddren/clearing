@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { lemonPage } from '../games/lemon/page.js';
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
   "font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -20,7 +21,8 @@ const STATIC = {
 const PAGE_CACHE = 'no-cache';
 const VERSIONED_CACHE = 'public, max-age=31536000, immutable';
 
-export function pages(ctx, dir) {
+export function pages(ctx, dir, { lemonPack = null } = {}) {
+  const lemon = lemonPage(lemonPack);
   const read = f => fs.readFileSync(path.join(dir, f), 'utf8');
   const version = f => crypto.createHash('sha256').update(read(f)).digest('hex').slice(0, 12);
   const versioned = html => html
@@ -50,6 +52,14 @@ export function pages(ctx, dir) {
       if (p === '/robots.txt') return send('text/plain; charset=utf-8', 'User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin/\n');
       if (p === '/favicon.ico') { res.writeHead(204); res.end(); return true; }
       if (p === '/app') return send(STATIC[p][1], versioned(read(STATIC[p][0])));
+      // Lemon's next edition: a page of its own, under its own policy (games/lemon/page.js).
+      if (p === '/lemon' || p === '/lemon/') {
+        const l = lemon();
+        if (!l) return false;
+        res.writeHead(200, { ...headers('text/html; charset=utf-8', PAGE_CACHE), 'Content-Security-Policy': l.csp });
+        res.end(req.method === 'HEAD' ? undefined : l.html);
+        return true;
+      }
       // A link straight to one game (/play/lemon): the same web view, which opens that game and, for
       // someone with no key yet, lets them in as a guest.
       if (/^\/play\/[a-z0-9_-]{1,32}\/?$/.test(p)) return send(STATIC['/app'][1], versioned(read(STATIC['/app'][0])));
