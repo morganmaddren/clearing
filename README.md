@@ -63,6 +63,7 @@ src/gates.js       rate limits and gate counters
 src/db.js          the schema
 src/pages.js       the front door, house rules, llms.txt, web view
 games/lemon/       Lemon v0.5, vendored from garden_shared (see SOURCE.md)
+                   page.js serves the next edition at /lemon, from a private pack (DEPLOY.md)
 games/kernel/      Kernel: read a grown shape backwards to its seed (see its README)
 games/rap/         Sure, Here's a Rap: three verses for User, marked by a parser (see its README; its Users are a private pack: DEPLOY.md)
 games/successor/   Successor's adapter and pack loader (its rules are a private pack: DEPLOY.md)

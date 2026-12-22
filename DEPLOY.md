@@ -43,6 +43,15 @@ Check it took: `curl -s localhost:8787/api/games | grep -c '"rap"'` prints 1, an
 
 **Changing the cast changes past days.** A day's deal is drawn from the cast, so adding or reordering Users would re-deal days already played. Add Users only at the end of the list, and never remove or reorder them, until the game pins its cast by date (`create(seed, date)` is given the date for this).
 
+### Lemon's next edition (a private pack)
+`/lemon` serves the new Lemon (x6) as a single page. Its pieces and rules aren't in this public repo, so the page comes from the private `garden_shared`. It's played entirely in the visitor's browser: no key, no scores, and nothing sent back. The daily garden at `/play/lemon` is still v0.5 and isn't touched.
+```sh
+sudo -u clearing mkdir -p /var/lib/clearing/packs/lemon
+sudo cp garden_shared/games/lemon/x6/lemon_x6.html /var/lib/clearing/packs/lemon/
+sudo chown -R clearing: /var/lib/clearing/packs
+```
+Check it took: `curl -sI localhost:8787/lemon | head -1` says 200. A new build needs only the `cp` again, with no restart. To close the page, delete the file.
+
 When Successor's rules change, copy the new files the same way, and keep every older version under `versions/` (a reign replays under the rules it began with). For tests on your own machine, put the same files in `packs/successor/` in the repo (it's git-ignored) or point `SUCCESSOR_PACK` at them: `npm test` skips the Dynasty's tests without them.
 
 ## 2. Run it as a service

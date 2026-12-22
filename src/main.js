@@ -6,6 +6,7 @@
 //   PUBLIC_URL    the site's address, e.g. https://example.org (default: from each request)
 //   TRUST_PROXY   "cloudflare" to read visitors' addresses from CF-Connecting-IP
 //   SUCCESSOR_PACK  Successor's private rules (default DATA_DIR/packs/successor; see DEPLOY.md)
+//   LEMON_PACK      the page served at /lemon (default DATA_DIR/packs/lemon; see DEPLOY.md)
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -23,6 +24,9 @@ const rapPack = path.resolve(process.env.RAP_PACK || path.join(dataDir, 'packs',
 const rapOpen = await useRapPack(rapPack);
 if (!rapOpen) console.log(`No cast for Sure, Here's a Rap at ${rapPack}: that game stays closed (see DEPLOY.md).`);
 
+const lemonPack = path.resolve(process.env.LEMON_PACK || path.join(dataDir, 'packs', 'lemon'));
+if (!fs.existsSync(path.join(lemonPack, 'lemon_x6.html'))) console.log(`No Lemon page at ${lemonPack}: /lemon stays closed (see DEPLOY.md).`);
+
 const db = openDb(path.join(dataDir, 'clearing.db'));
 const handle = createApp({
   db,
@@ -33,6 +37,7 @@ const handle = createApp({
   trustProxy: process.env.TRUST_PROXY === 'cloudflare',
   backupDir: path.resolve(process.env.BACKUP_DIR || path.join(dataDir, 'backups')),
   successorPack: path.resolve(process.env.SUCCESSOR_PACK || path.join(dataDir, 'packs', 'successor')),
+  lemonPack,
   closed: rapOpen ? [] : ['rap'],
 });
 if (!fs.existsSync(path.join(dataDir, 'packs', 'successor', 'engine.js')) && !process.env.SUCCESSOR_PACK) console.log('No Successor pack: the Dynasty stays closed (see DEPLOY.md).');
